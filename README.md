@@ -354,8 +354,11 @@ docker compose up -d
 |---|---|
 | 刷新线程 | `CreditsRefresher`（`wb_accounts.py`），每 30 分钟醒一次，**每次只刷新最陈旧的那一个号** |
 | 有效期 | `credits_refresh_hours`，默认 12 小时；设为 `≤ 0` 等于关闭刷新 |
+| 请求量触发 | 每满 100 次 `completed` 请求，随机 1–10 秒后**异步**刷新这 100 次里用过的号（每号一次，不在请求路径上） |
 | 跳过的号 | `enabled=false` 的号永不刷新，快照可能是几天前的 |
 | 失败冷却 | 拉取失败的号停 6 小时，避免坏凭证每轮重试 |
+
+其余刷新入口：每日活跃对话成功后顺带刷该号；新增 API Key 账号探测通过后立即刷一次；面板「刷新积分」按钮（单个/批量）与账号明细接口带 `refresh=1` 属手动触发。
 
 实测（2026-11-20）：8788 四个启用号快照 4.4–5.9 小时，8789 三个启用号 9.1–9.2 小时；禁用号分别是 8.7 天和 22.3 天。
 
@@ -367,7 +370,7 @@ docker compose up -d
 
 **为什么不放到请求路径上实时拉**：上游 billing 接口是计费调用，每个请求拉一次会把延迟和配额都吃掉；这套选号偏好的单位是「天」，几个小时的漂移不影响 24 小时门槛的判定（实测偏差 0.2–0.4 天，当前账号都远离边界）。
 
-In short: `remain` / `days_left` are the last successful upstream snapshot. `CreditsRefresher` wakes every 30 minutes and refreshes only the single stalest account past a 12-hour TTL; disabled accounts are never refreshed. To tell whether a package has really expired, compare `expire_time` with the current time — never trust `days_left`, and remember `remain = 0` packages are skipped by `soonest_expiring_days()`.
+In short: `remain` / `days_left` are the last successful upstream snapshot. `CreditsRefresher` wakes every 30 minutes and refreshes only the single stalest account past a 12-hour TTL; disabled accounts are never refreshed. To tell whether a package has really expired, compare `expire_time` with the current time — never trust `days_left`, and remember `remain = 0` packages are skipped by `soonest_expiring_days()`. Beyond the tick, every 100 completed requests schedule an asynchronous refresh (random 1–10 s later) of the accounts that served them; a successful daily-activity chat and a newly added API-key account refresh themselves too.
 
 ## ⭐ Star 趋势
 
