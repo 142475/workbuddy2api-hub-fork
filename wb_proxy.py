@@ -1681,6 +1681,20 @@ def _best_cached_tokens(usage):
     return 0
 
 
+def _note_request_for_credits(account, outcome):
+    """每满 N 次成功请求，交给积分刷新器去刷「刚用过的号」。
+
+    只认 completed：失败或中断的请求没真正花掉积分，拿它当触发条件只会让刷新跟着
+    错误走。异常一律吞掉——凑计数不该拖慢或打断一次已经记好的账。
+    """
+    if CREDITS_REFRESHER is None or not account or outcome != "completed":
+        return
+    try:
+        CREDITS_REFRESHER.note_request(account)
+    except Exception:
+        pass
+
+
 def record_usage(model, usage, stream=None, elapsed_ms=None, ttft_ms=None, gen_ms=None, fp=None,
                 account=None, outcome="completed", key=None, effort=None,
                 requested_model=None, realm=None, proxy_slot=None, proxy_exit=None,
@@ -1775,6 +1789,7 @@ def record_usage(model, usage, stream=None, elapsed_ms=None, ttft_ms=None, gen_m
         row["cache_hit_pct"] = round(fields.get("cached_tokens", 0) * 100.0
                                      / fields["prompt_tokens"], 1)
     _persist_usage(row, "usage persist failed")
+    _note_request_for_credits(account, outcome)
     try:
         t_tokens = fields.get("total_tokens", 0)
         dur = f" {elapsed_ms:.0f}ms" if elapsed_ms is not None else ""

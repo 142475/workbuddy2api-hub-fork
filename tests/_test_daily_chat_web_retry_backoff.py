@@ -62,7 +62,8 @@ class RetryBackoffTests(unittest.TestCase):
 
         def fake(prompt=None, wait_seconds=None, model=None):
             rounds.append(wait_seconds)
-            return dict(results[len(rounds) - 1])
+            # 轮数由候选数决定，候选增多时桩不该越界：多余轮次复用最后一项。
+            return dict(results[min(len(rounds) - 1, len(results) - 1)])
 
         patches = [mock.patch.object(acc, "_daily_chat_web_once", side_effect=fake),
                    mock.patch.object(time, "sleep", side_effect=sleeps.append)]
@@ -86,7 +87,7 @@ class RetryBackoffTests(unittest.TestCase):
         sleeps, rounds, res = self.run_rounds(acc, [CREATE_FAIL] * 3)
         self.assertFalse(res["ok"])
         self.assertEqual(len(rounds), expected)
-        self.assertEqual(sleeps, [5.0, 10.0][:expected - 1])
+        self.assertEqual(sleeps, [5.0, 10.0, 20.0, 30.0][:expected - 1])
 
     def test_backoff_doubles_and_stops_at_the_cap(self):
         acc = make_account("capped", rounds=5)
@@ -159,7 +160,8 @@ class RetryBackoffSettingTests(unittest.TestCase):
 
         def fake(prompt=None, wait_seconds=None, model=None):
             rounds.append(wait_seconds)
-            return dict(results[len(rounds) - 1])
+            # 轮数由候选数决定，候选增多时桩不该越界：多余轮次复用最后一项。
+            return dict(results[min(len(rounds) - 1, len(results) - 1)])
 
         with mock.patch.object(acc, "_daily_chat_web_once", side_effect=fake), \
                 mock.patch.object(time, "sleep", side_effect=sleeps.append):
@@ -173,7 +175,7 @@ class RetryBackoffSettingTests(unittest.TestCase):
         wb_settings.set_daily_chat_web_retry_backoff(
             os.path.dirname(acc.path), 2)
         sleeps, _rounds, _res = self.run_rounds(acc, [CREATE_FAIL] * 3)
-        self.assertEqual(sleeps, [2.0, 4.0][:expected - 1])
+        self.assertEqual(sleeps, [2.0, 4.0, 8.0, 16.0][:expected - 1])
 
     def test_setting_zero_disables_the_backoff(self):
         acc = make_account("setting-0")
@@ -193,7 +195,7 @@ class RetryBackoffSettingTests(unittest.TestCase):
         wb_settings.set_daily_chat_web_retry_backoff(
             os.path.dirname(acc.path), 40)
         sleeps, _rounds, _res = self.run_rounds(acc, [CREATE_FAIL] * 3)
-        self.assertEqual(sleeps, [40.0, 40.0][:expected - 1])
+        self.assertEqual(sleeps, [40.0, 40.0, 40.0, 40.0][:expected - 1])
 
     def test_unset_setting_falls_back_to_the_builtin_default(self):
         acc = make_account("setting-unset")

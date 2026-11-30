@@ -585,7 +585,10 @@ class CnCheckinTests(unittest.TestCase):
         acc.model_cooldowns["deepseek-v4.1-flash"] = time.time() + 600
         picked = acc.daily_chat_model()
         self.assertNotEqual(picked, "deepseek-v4.1-flash")
-        self.assertIn(picked, ["hy3", "hy4free"])
+        # 免费模型来自实时目录，名字会随上游增减；这里只锁语义——跳过冷却的那个。
+        expected = [c for c in acc.daily_chat_candidates()
+                    if c != "deepseek-v4.1-flash"][0]
+        self.assertEqual(picked, expected)
 
     def test_prefer_flash_switch_defaults_on_and_round_trips(self):
         directory = os.path.join(_TMP.name, "prefer-flash-setting")

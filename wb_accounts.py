@@ -4273,6 +4273,14 @@ def _realm_limit(values, realm):
         return 0
 
 
+# 每满这么多次成功请求，就把「这期间真正接过流量的号」的积分刷一遍。调度偏好读的是
+# 积分快照，而按 tick 只刷最陈旧一个的口径可能落后十几小时——快照显示 1.5 天、实际
+# 只剩 0.8 天，24 小时到期门槛就会判错。按请求量触发让刚用过的号立刻拿到新鲜余额，
+# 且只刷这些号，不给无关账号打上游。延迟随机，避免刷新与派发撞在一起。
+CREDITS_REFRESH_EVERY = 100
+CREDITS_REFRESH_DELAY = (1.0, 10.0)
+
+
 class CreditsRefresher(threading.Thread):
     """Keep account credit balances fresh, off the request path.
 
@@ -4306,6 +4314,13 @@ class CreditsRefresher(threading.Thread):
         self._lock = threading.Lock()
         self._parked = {}          # uid -> epoch until which we skip it
         self._failed_cooldown = 6 * 3600.0
+        # 按请求量触发的刷新（note_request）：成功请求计数、这期间用过的号、
+        # 以及等待唤醒的那一次批量刷新。
+        self._usage_lock = threading.Lock()
+        self._request_count = 0
+        self._recent_uids = set()
+        self._pending_uids = set()
+        self._pending_timer = None
 
     def log(self, msg):
         stamp = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -4394,6 +4409,68 @@ class CreditsRefresher(threading.Thread):
                             (" · " + tier["package"]) if tier.get("package") else ""))
             return account.uid
 
+    def note_request(self, uid):
+        """记一次成功请求；累计满 CREDITS_REFRESH_EVERY 次就异步刷刚用过的号。
+
+        按 tick 的刷新一次只补最陈旧一个号，一个 4 号池的有效刷新年龄因此会漂到
+        十几小时；而 24 小时到期门槛要判准，就必须让「正在花积分的号」的余额是新的。
+        请求量本身就是最诚实的触发条件：有流量的号才需要新数据，没流量的号刷了也
+        只是白打上游。延迟随机 1–10 秒，避开正在进行的派发。
+        """
+        if not uid:
+            return
+        with self._usage_lock:
+            self._request_count += 1
+            self._recent_uids.add(str(uid))
+            if self._request_count % CREDITS_REFRESH_EVERY:
+                return
+            self._pending_uids |= self._recent_uids
+            self._recent_uids = set()
+            if self._pending_timer is not None and self._pending_timer.is_alive():
+                # 上一批还没醒：并进去，别在高并发下排出一队定时器。
+                return
+            delay = random.uniform(*CREDITS_REFRESH_DELAY)
+            timer = threading.Timer(delay, self._refresh_used)
+            timer.daemon = True
+            self._pending_timer = timer
+            self.log("满 %d 次请求，%.1f 秒后刷新 %d 个刚用过的账号"
+                     % (self._request_count, delay, len(self._pending_uids)))
+            timer.start()
+
+    def _refresh_used(self):
+        """把 note_request 攒下的号逐个刷新，失败按原口径暂缓，不影响派发。"""
+        with self._usage_lock:
+            uids = sorted(self._pending_uids)
+            self._pending_uids = set()
+            self._pending_timer = None
+        for uid in uids:
+            account = self._find(uid)
+            if account is None or not account.enabled:
+                continue
+            with self._lock:
+                try:
+                    result = account.fetch_credits()
+                except Exception as exc:
+                    result = {"ok": False, "error": str(exc)}
+                if not isinstance(result, dict) or not result.get("ok"):
+                    error = (result or {}).get("error") or "unknown error"
+                    self._parked[uid] = time.time() + self._failed_cooldown
+                    self.last_error = str(error)
+                    self.log("按请求量刷新 %s 积分失败: %s" % (uid[:8], error))
+                    continue
+                self.last_run = time.time()
+                self.last_uid = uid
+                self.last_error = None
+                self.log("按请求量刷新了 %s 的积分（%s）"
+                         % (uid[:8], (account.credits or {}).get("updated_iso")))
+
+    def _find(self, uid):
+        with self.pool._lock:
+            for account in self.pool.accounts:
+                if account.uid == uid:
+                    return account
+        return None
+
     def run(self):
         while not self._stop_event.is_set():
             self._wake.wait(timeout=self.interval_seconds)
@@ -4413,6 +4490,7 @@ class CreditsRefresher(threading.Thread):
             "last_run": self.last_run,
             "last_uid": self.last_uid,
             "last_error": self.last_error,
+            "request_count": self._request_count,
             "logs": self.logs[-10:],
         }
 
