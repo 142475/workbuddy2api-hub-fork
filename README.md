@@ -372,6 +372,34 @@ docker compose up -d
 
 In short: `remain` / `days_left` are the last successful upstream snapshot. `CreditsRefresher` wakes every 30 minutes and refreshes only the single stalest account past a 12-hour TTL; disabled accounts are never refreshed. To tell whether a package has really expired, compare `expire_time` with the current time — never trust `days_left`, and remember `remain = 0` packages are skipped by `soonest_expiring_days()`. Beyond the tick, every 100 completed requests schedule an asynchronous refresh (random 1–10 s later) of the accounts that served them; a successful daily-activity chat and a newly added API-key account refresh themselves too.
 
+## 十二、选号没按预期走？（排障顺序）
+
+面板上明明有「临期」的号，流量却一直落在别的号上，按这个顺序查：
+
+1. **手动权重**：`accounts/<uid>.json` 里 `weight` 大于 1 时，`pick()` 第 1 层就直接把它交出去了，临期优先、剩余用量、轮询全都不参与。面板「权重」下拉显示 1 **不代表**存的就是 1（实测出现过显示 1、实际存 10）。改回 1 立刻生效。
+2. **两个窗口别混**：`expiring_window_days`（默认 7）只决定谁进优先队列；真正决定「独占一个号」的是 `STICKY_OVERRIDE_DAYS = 1.0`（24 小时）。
+3. **可用性**：临期号在冷却、限额、被排除时会被跳过——`ready(model=…)` 为假就不接单，看账号行的错误提示。
+4. **积分快照陈旧**：快照写「还有 1.5 天」时实际可能只剩 0.8 天（见第十一节），边界上的号会被判错档。
+5. **会话粘性**：已绑定的会话 12 小时内保持原号，只有出现 ≤24 小时到期的号才会被抢；抢一次之后稳定在新号上，不会来回跳。
+
+逐层验证（容器内，不动线上池子）：
+
+```bash
+docker exec wb-proxy2 python3 -c "
+import sys; sys.path.insert(0,'/app')
+import wb_accounts as A
+p=A.AccountPool('/app/accounts', log=lambda m: None); p.load(); p.apply_expiring_window()
+s=[a for a in p.accounts if a.realm=='intl']
+print('weights  ->', [(a.nickname, getattr(a,'weight',1)) for a in s])
+print('weighted ->', p._pick_weighted_first(s,set(),None))
+print('expiring ->', p._pick_expiring_first(s,set(),None))
+"
+```
+
+哪一层先返回非 `None`，问题就在那一层；三层都返回 `None` 说明落在了轮询。
+
+**Troubleshooting the dispatcher**: when an account marked 临期 still gets no traffic, check in this order — (1) the per-account `weight` in `accounts/<uid>.json`: anything above 1 is returned by the first layer of `pick()`, so expiring-credits preference, remaining-usage and round-robin never run, and the panel dropdown showing 1 does not prove the stored value is 1; (2) `expiring_window_days` (default 7) only decides who joins the queue, while `STICKY_OVERRIDE_DAYS = 1.0` decides who takes everything exclusively; (3) cooling / rate-limited / excluded accounts are skipped, so check `ready(model=…)`; (4) a stale snapshot can report 1.5 days when only 0.8 remain; (5) a bound session keeps its account for 12 hours until an account expiring within 24 hours takes over, and once it does the conversation stays there. Call `_pick_weighted_first` / `_pick_expiring_first` / `_pick_remaining_first` one by one inside the container — whichever returns non-`None` first is the layer in charge.
+
 ## ⭐ Star 趋势
 
 <p align="center">
