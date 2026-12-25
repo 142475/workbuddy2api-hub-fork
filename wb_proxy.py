@@ -26408,6 +26408,8 @@ class Handler(BaseHTTPRequestHandler):
             uid_str = acc.uid[:8] if acc.uid else "?"
             nick = acc.nickname or uid_str
             res = do_cat_travel(acc)
+            if res.get("action") in ("claim", "depart") or res.get("ok") is False:
+                wb_activity.record_attempt(acc, wb_activity.TASK_CAT, "manual", res)
             results.append({
                 "uid": acc.uid,
                 "nickname": nick,

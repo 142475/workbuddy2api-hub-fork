@@ -452,6 +452,10 @@ class CallSiteAuditTests(unittest.TestCase):
         source = inspect.getsource(wb_scheduler.Scheduler._run_cycle)
         self.assertIn("wb_activity.record_attempt(acc, wb_activity.TASK_CAT", source)
 
+    def test_the_manual_cat_travel_button_also_records(self):
+        source = inspect.getsource(wb_proxy.Handler._route_tasks_travel)
+        self.assertIn('wb_activity.record_attempt(acc, wb_activity.TASK_CAT, "manual"', source)
+
 
 class ReadApiTests(IsolatedCase):
     """读取口径：窗口、筛选、上限，以及坏时间戳不能绕过下界。"""
