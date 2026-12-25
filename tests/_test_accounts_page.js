@@ -75,7 +75,7 @@ assert.ok(/id="activityRange"[\s\S]{0,600}?<option value="7d" selected>/.test(ht
 for(const v of ['today', '1d', '7d', '30d', '90d', 'all']){
   assert.ok(new RegExp('<option value="' + v + '"[ >]').test(html), '区间下拉缺少 ' + v);
 }
-for(const v of ['checkin', 'daily_chat']){
+for(const v of ['checkin', 'daily_chat', 'cat']){
   assert.ok(new RegExp('<option value="' + v + '"[ >]').test(html), '任务下拉缺少 ' + v);
 }
 assert.ok(/<option value="ok"[ >]/.test(html) && /<option value="failed"[ >]/.test(html),

@@ -6371,6 +6371,7 @@ html[data-ui="next"] #nextContent .console-shell > main {padding:24px;max-width:
           <option value="">全部任务</option>
           <option value="checkin">国内版签到</option>
           <option value="daily_chat">国际版每日活跃</option>
+          <option value="cat">猫猫旅行</option>
         </select>
         <select id="activityResult" class="slot-select" onchange="loadActivityBoard()" aria-label="结果">
           <option value="">全部结果</option>
@@ -8514,6 +8515,7 @@ html[data-ui="next"] #nextContent .console-shell > main {padding:24px;max-width:
           <option value="">全部任务</option>
           <option value="checkin">国内签到</option>
           <option value="daily_chat">国际活跃</option>
+          <option value="cat">猫猫旅行</option>
         </select>
         <select id="actResult" onchange="setActivityFilter('result', this.value)" title="结果">
           <option value="">全部结果</option>
@@ -11809,7 +11811,7 @@ function limitRow(a){
 let ACTIVITY_TODAY = {byUid: {}, error: '', loaded: false};
 const ACT_FILTER = {range: '7d', uid: '', task: '', result: ''};
 
-const ACTIVITY_TASKS = {checkin: '国内签到', daily_chat: '国际活跃'};
+const ACTIVITY_TASKS = {checkin: '国内签到', daily_chat: '国际活跃', cat: '猫猫旅行'};
 const ACTIVITY_TRIGGERS = {scheduler: '定时', manual: '手动',
                            account_add: '添加账号', account_import: '导入账号'};
 
@@ -12776,7 +12778,7 @@ const ACTIVITY_MAX_LIMIT = 1000;
 let ACTIVITY_LIMIT = ACTIVITY_PAGE;
 let ACTIVITY_LOADING = false;
 
-const ACTIVITY_TASK_LABEL = {checkin: '国内版签到', daily_chat: '国际版每日活跃'};
+const ACTIVITY_TASK_LABEL = {checkin: '国内版签到', daily_chat: '国际版每日活跃', cat: '猫猫旅行'};
 function activityTaskLabel(r){
   if(r && r.task === 'checkin' && r.realm === 'codearts') return 'CodeArts 签到';
   return ACTIVITY_TASK_LABEL[r.task] || r.task || '—';

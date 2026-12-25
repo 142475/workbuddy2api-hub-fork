@@ -446,6 +446,12 @@ class CallSiteAuditTests(unittest.TestCase):
         source = inspect.getsource(wb_accounts.Account._daily_chat_web_step)
         self.assertIn("daily_chat_web(trigger=None)", source)
 
+    def test_cat_travel_records_its_own_task(self):
+        # 猫猫旅行是独立任务，历史里要能和签到/日活区分开、也能单独筛选。
+        self.assertIn("cat", wb_activity.TASKS)
+        source = inspect.getsource(wb_scheduler.Scheduler._run_cycle)
+        self.assertIn("wb_activity.record_attempt(acc, wb_activity.TASK_CAT", source)
+
 
 class ReadApiTests(IsolatedCase):
     """读取口径：窗口、筛选、上限，以及坏时间戳不能绕过下界。"""

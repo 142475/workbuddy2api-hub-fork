@@ -12,6 +12,7 @@ import os
 import threading
 import time
 import random
+import wb_activity
 import wb_tasks
 import wb_quota_scan
 import wb_settings
@@ -573,6 +574,8 @@ class Scheduler:
                 if run_travel:
                     # 检查猫猫旅行与 Buddy 盲盒
                     tr = do_cat_travel(acc)
+                    if tr.get("action") in ("claim", "depart") or tr.get("ok") is False:
+                        wb_activity.record_attempt(acc, wb_activity.TASK_CAT, "scheduler", tr)
                     if tr.get("action") == "claim":
                         travel_count += 1
                         self.log(f"🐱 账号 [{uid8}] 猫猫日常处理: {tr.get('msg')}")
@@ -582,6 +585,8 @@ class Scheduler:
                             self.log(f"🎁 账号 [{uid8}] {bo.get('msg')}")
                             time.sleep(1.0)
                         tr2 = do_cat_travel(acc)
+                        if tr2.get("action") in ("claim", "depart") or tr2.get("ok") is False:
+                            wb_activity.record_attempt(acc, wb_activity.TASK_CAT, "scheduler", tr2)
                         if tr2.get("action") == "depart":
                             self.log(f"🐱 账号 [{uid8}] 猫猫日常处理: {tr2.get('msg')}")
                     elif tr.get("action") == "depart":
