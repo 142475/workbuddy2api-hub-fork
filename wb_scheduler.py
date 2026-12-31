@@ -518,6 +518,12 @@ class Scheduler:
             if getattr(acc, "account_banned", False):
                 self.log(f"跳过封禁账号 [{uid8}]：需在面板手动启用")
                 continue
+            # 登录已过期（refresh token 被上游吊销）：refresh 已经试过并失败，
+            # 每轮再打一次只会刷出 401 流水，还要让操作者翻日志才知道要重新
+            # 登录。直接跳过任务，等重新登录把 token_expired 清掉再恢复。
+            if getattr(acc, "token_expired", False) is True:
+                self.log(f"跳过 [{uid8}]：登录已过期（{getattr(acc, 'last_error', '') or '需要重新登录'}）")
+                continue
             # 区域级连坐暂停期间（同一窗口内多个账号被限制）整轮都不碰上游。
             try:
                 hold = _proxy_module().restriction_hold_remaining(acc.realm)

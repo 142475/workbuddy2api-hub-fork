@@ -162,5 +162,32 @@ class AuthChallengeTests(unittest.TestCase):
         self.assertIn("invalid_token", account.last_error)
 
 
+class SchedulerSkipsExpiredTests(unittest.TestCase):
+    """登录已过期的号（refresh token 被吊销），调度器别再每轮打上游刷 401 流水。"""
+
+    def test_expired_account_is_skipped_without_touching_upstream(self):
+        from unittest import mock
+
+        from _isolated_dirs import isolated_data_dirs
+
+        tmp = isolated_data_dirs("wb-token-expired-")
+        try:
+            import wb_scheduler
+
+            acc = make_account()
+            acc.token_expired = True
+            acc.last_error = "登录已过期 (HTTP 401)，请重新登录"
+            class _Pool:
+                accounts = [acc]
+
+            sched = wb_scheduler.Scheduler(_Pool())
+            sched.log = lambda *a, **k: None
+            with mock.patch.object(wb_scheduler, "checkin_with_retry") as chk:
+                sched._run_cycle(trigger_reason="test", force=True)
+            chk.assert_not_called()
+        finally:
+            tmp.cleanup()
+
+
 if __name__ == "__main__":
     unittest.main()
