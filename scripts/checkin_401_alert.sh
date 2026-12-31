@@ -3,7 +3,9 @@
 #
 # 口径（2026-12-30 用户拍板）：
 #   - 任何任务的 401 失败都通知（checkin / daily_chat / cat / ...）
-#   - 首次出现立即发；同实例+同账号+同任务 24 小时内只发一封
+#   - 首次出现立即发；同实例+同账号+同任务「同一自然日（UTC+8）」只发一封
+#     （原来按 24 小时滚动窗口去重，每天 09:0x 固定失败的号间隔只有 23.5 小时，
+#      会被永久压掉——2026-12-31 因此一条通知都没发出去）
 #   - 只看增量（按文件 offset），超过 48 小时的旧 401 不补发
 #
 # 用法：
@@ -31,13 +33,13 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 PUSH_URL, PUSH_PASSWORD = sys.argv[1], sys.argv[2]
 STATE = os.environ.get("WB_401_STATE", "/var/lib/wb-401-alert/state.json")
 DRY = os.environ.get("DRY_RUN") == "1"
 INSTANCES = (("8788 国内版", "/docker/wb-proxy"), ("8789 国际版", "/docker/wb-proxy2"))
-WINDOW = 24 * 3600          # 同 key 去重窗口
+CLEAN_AFTER = 7 * 86400     # 去重记录保留 7 天
 MAX_AGE = 48 * 3600         # 超过 48 小时的旧 401 不补发
 
 
@@ -120,13 +122,14 @@ def main():
                 epoch = now
             if now - epoch > MAX_AGE:
                 continue
-            key = "%s|%s|%s" % (label, row.get("uid"), row.get("task"))
-            if now - float(st["notified"].get(key, 0)) < WINDOW:
+            day = (datetime.utcfromtimestamp(epoch) + timedelta(hours=8)).strftime("%Y-%m-%d")
+            key = "%s|%s|%s|%s" % (label, row.get("uid"), row.get("task"), day)
+            if key in st["notified"]:
                 continue
             st["notified"][key] = now
             hits.append((label, row))
 
-    st["notified"] = {k: v for k, v in st["notified"].items() if now - float(v) < WINDOW * 3}
+    st["notified"] = {k: v for k, v in st["notified"].items() if now - float(v) < CLEAN_AFTER}
     if not hits:
         if not DRY:
             save_state(st)
